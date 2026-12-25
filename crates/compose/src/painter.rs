@@ -57,20 +57,23 @@ impl Shared {
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let tabular = dwrite.CreateTypography()?;
             tabular.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
-            Ok(Self {
-                dwrite,
-                tabular,
-                widths: Default::default(),
-                formats: Default::default(),
-                family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
-                round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
-            })
+            let painter =
+                Self { dwrite, tabular, widths: Default::default(), formats: Default::default(), family: Default::default(), round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)? };
+            painter.set_family("");
+            Ok(painter)
         }
     }
     /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
         let sys = name.is_empty() || !self.has_family(name);
-        *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
+        *self.family.borrow_mut() = if !sys {
+            (name.into(), name.into())
+        } else if self.has_family("Segoe UI Variable Text") {
+            ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())
+        } else {
+            // Windows 10 has no variable Segoe.
+            ("Segoe UI".into(), "Segoe UI".into())
+        };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
     }
