@@ -4,9 +4,8 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, zones, Item, Placed};
 use smooth_core::{rect, Rect};
-use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
@@ -36,17 +35,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let mut placed = row(&items, ctx.w, GAP);
+    // Widgets on the left, apps in the middle, then the date and the music on the right.
+    let pick = |f: &dyn Fn(Island) -> bool| items.iter().copied().filter(|i| f(i.kind)).collect::<Vec<_>>();
+    let left = pick(&|i| !i.fixed());
+    let apps = pick(&|i| i == Island::Apps);
+    let mut right = pick(&|i| matches!(i, Island::Status | Island::Pill));
+    right.sort_by_key(|i| i.kind == Island::Pill);
+    let mut rows = zones(&left, &apps, &right, ctx.w, GAP, MARGIN);
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
-        };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        // A panel stays over its island: from the left it opens rightwards, from the right leftwards.
+        for (row, hold) in rows.iter_mut().zip([0.0, 0.5, 1.0]) {
+            if row.iter().any(|p| p.kind == i) {
+                *row = grow(row, i, s.0, hold, ctx.w, GAP, MARGIN);
+            }
+        }
     }
+    let placed = rows.concat();
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
@@ -123,7 +127,7 @@ mod tests {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
-            assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+            assert!(first.x >= MARGIN && (w - MARGIN - last.right()).abs() <= 1.0, "{first:?} {last:?} on {w}");
         }
     }
     #[test]

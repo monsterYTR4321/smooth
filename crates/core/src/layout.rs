@@ -27,6 +27,26 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// Three rows: one at the left edge, one in the middle, one at the right edge. The middle one gives way
+/// to the sides when it would run into them.
+pub fn zones<K: Copy>(left: &[Item<K>], mid: &[Item<K>], right: &[Item<K>], width: f32, gap: f32, margin: f32) -> [Vec<Placed<K>>; 3] {
+    let total = |v: &[Item<K>]| (v.iter().map(|i| i.w + gap).sum::<f32>() - gap).max(0.0);
+    let from = |v: &[Item<K>], mut x: f32| {
+        v.iter()
+            .map(|i| {
+                let p = Placed { kind: i.kind, x, w: i.w };
+                x += i.w + gap;
+                p
+            })
+            .collect::<Vec<_>>()
+    };
+    let start = width - margin - total(right);
+    let lowest = if left.is_empty() { margin } else { margin + total(left) + gap };
+    let centred = ((width - total(mid)) / 2.0).round();
+    let x = centred.min(start - gap - total(mid)).max(lowest);
+    [from(left, margin), from(mid, x), from(right, start)]
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
@@ -116,6 +136,14 @@ mod tests {
             assert!(even(&p) && p.len() == items.len(), "{p:?}");
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
+    }
+    #[test]
+    fn zones_sit_left_middle_and_right() {
+        let [l, m, r] = zones(&[it('m', 100.0)], &[it('a', 300.0)], &[it('s', 200.0), it('p', 200.0)], 1920.0, 8.0, 8.0);
+        assert_eq!((l[0].x, m[0].x, r[1].x + r[1].w), (8.0, 810.0, 1912.0));
+        // On a narrow screen the middle moves left instead of lying under the right side.
+        let [_, m, r] = zones(&[it('m', 100.0)], &[it('a', 300.0)], &[it('p', 500.0)], 1000.0, 8.0, 8.0);
+        assert!(m[0].x + m[0].w + 8.0 <= r[0].x);
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {
